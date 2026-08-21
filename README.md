@@ -100,11 +100,18 @@ public/
 
 ## Deployment
 
-See [NETLIFY_DEPLOY.md](./NETLIFY_DEPLOY.md) for full Netlify instructions.
+The production replacement is built for Coolify from the repository `Dockerfile`:
 
-- **Build command:** `npm run build`
-- **Publish directory:** `dist`
-- **Node version:** 20 (set in netlify.toml)
+- **Internal port:** `8080`
+- **Health check:** `GET /healthz` returns `200 ok`
+- **Runtime:** pinned, unprivileged Nginx image
+- **Build:** pinned Node 20 image with `npm ci` from the committed lockfile
+- **Routing:** SPA fallback is handled by `nginx.conf`
+
+Netlify remains the rollback target until the Coolify staging URL, custom domain,
+TLS certificate, calculators, responsive layout, and analytics-free static asset
+delivery have all been accepted. See [NETLIFY_DEPLOY.md](./NETLIFY_DEPLOY.md) for
+the legacy deployment details; do not remove it before DNS cutover is complete.
 
 ---
 
