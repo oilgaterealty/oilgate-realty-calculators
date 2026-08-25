@@ -103,15 +103,21 @@ public/
 The production replacement is built for Coolify from the repository `Dockerfile`:
 
 - **Internal port:** `8080`
-- **Health check:** `GET /healthz` returns `200 ok`
+- **Liveness:** `GET /live` returns `200 live`
+- **Readiness:** `GET /ready` returns `200` only when the built SPA entry point exists
+- **Compatibility health:** `GET /healthz` continues to return `200 ok`
 - **Runtime:** pinned, unprivileged Nginx image
 - **Build:** pinned Node 20 image with `npm ci` from the committed lockfile
 - **Routing:** SPA fallback is handled by `nginx.conf`
+- **Runtime data:** `STATELESS_STATIC`; no database, writable volume, browser storage, or server-side user data
 
 Netlify remains the rollback target until the Coolify staging URL, custom domain,
 TLS certificate, calculators, responsive layout, and analytics-free static asset
 delivery have all been accepted. See [NETLIFY_DEPLOY.md](./NETLIFY_DEPLOY.md) for
-the legacy deployment details; do not remove it before DNS cutover is complete.
+the legacy deployment details and
+[docs/deployment/coolify.md](./docs/deployment/coolify.md) for the candidate,
+acceptance, state, and rollback contract. Do not remove the Netlify deployment
+before the documented rollback window closes.
 
 ---
 
