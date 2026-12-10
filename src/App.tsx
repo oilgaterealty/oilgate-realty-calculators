@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { createElement, useState } from 'react';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { HowToUse } from './components/HowToUse';
@@ -173,6 +173,10 @@ export default function App() {
       <HowToUse />
       <Disclaimer />
       <CTASection />
+      <footer className="bg-ogr-navy border-t border-white/10 px-4 pb-8 pt-2">
+        {/* Shared Oilgate family footer row: Crew x Realty (oilgateai.com/brand/footer.js). */}
+        {createElement('oilgate-brand-footer', { brands: 'crew realty', class: 'text-gray-300' })}
+      </footer>
     </div>
   );
 }

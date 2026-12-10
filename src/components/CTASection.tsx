@@ -3,9 +3,9 @@ export function CTASection() {
     <section id="contact" className="py-4 px-4 bg-ogr-navy">
       <div className="max-w-3xl mx-auto text-center">
         <img
-          src={`${import.meta.env.BASE_URL}ogr-logo.png`}
+          src="https://oilgateai.com/brand/logos/realty-mark.png"
           alt="Oilgate Realty"
-          className="h-64 w-auto mx-auto mb-1 brightness-0 invert"
+          className="h-36 w-auto mx-auto my-6 brightness-0 invert"
         />
         <h2 className="text-2xl sm:text-3xl font-bold text-white">
           Need Help Analyzing a Deal?

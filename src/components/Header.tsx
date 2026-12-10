@@ -4,9 +4,9 @@ export function Header() {
       <div className="max-w-6xl mx-auto px-4 py-2 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <img
-            src={`${import.meta.env.BASE_URL}ogr-logo.png`}
+            src="https://oilgateai.com/brand/logos/realty-mark.png"
             alt="Oilgate Realty"
-            className="h-48 w-auto object-contain brightness-0 invert"
+            className="h-28 w-auto object-contain my-2 brightness-0 invert"
           />
         </div>
         <nav className="hidden sm:flex items-center gap-6 text-sm">
