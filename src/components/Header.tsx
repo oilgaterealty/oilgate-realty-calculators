@@ -4,7 +4,7 @@ export function Header() {
       <div className="max-w-6xl mx-auto px-4 py-2 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <img
-            src="/ogr-logo.png"
+            src={`${import.meta.env.BASE_URL}ogr-logo.png`}
             alt="Oilgate Realty"
             className="h-48 w-auto object-contain brightness-0 invert"
           />

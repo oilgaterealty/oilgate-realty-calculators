@@ -2,7 +2,7 @@
 
 Free real estate calculators for buyers, owners, and investors — built for quick decision-making.
 
-**Live site:** https://oilgate-realty-calculators.netlify.app
+**Live site:** https://realestatecalculators.oilgaterealty.com
 
 ---
 
@@ -100,24 +100,12 @@ public/
 
 ## Deployment
 
-The production replacement is built for Coolify from the repository `Dockerfile`:
-
-- **Internal port:** `8080`
-- **Liveness:** `GET /live` returns `200 live`
-- **Readiness:** `GET /ready` returns `200` only when the built SPA entry point exists
-- **Compatibility health:** `GET /healthz` continues to return `200 ok`
-- **Runtime:** pinned, unprivileged Nginx image
-- **Build:** pinned Node 20 image with `npm ci` from the committed lockfile
-- **Routing:** SPA fallback is handled by `nginx.conf`
-- **Runtime data:** `STATELESS_STATIC`; no database, writable volume, browser storage, or server-side user data
-
-Netlify remains the rollback target until the Coolify staging URL, custom domain,
-TLS certificate, calculators, responsive layout, and analytics-free static asset
-delivery have all been accepted. See [NETLIFY_DEPLOY.md](./NETLIFY_DEPLOY.md) for
-the legacy deployment details and
-[docs/deployment/coolify.md](./docs/deployment/coolify.md) for the candidate,
-acceptance, state, and rollback contract. Do not remove the Netlify deployment
-before the documented rollback window closes.
+The production site is published with GitHub Pages from `main` by
+`.github/workflows/pages.yml`. The custom domain is
+`https://realestatecalculators.oilgaterealty.com`. See
+[docs/deployment/github-pages.md](./docs/deployment/github-pages.md) for the
+build, DNS, TLS, and recovery procedure. Netlify is retained as a historical
+deployment and is not a rollback target.
 
 ---
 

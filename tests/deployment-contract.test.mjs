@@ -71,15 +71,11 @@ test("stateless classification fails closed if persistence or API use appears", 
   ]);
 });
 
-test("runbook binds candidate, rollback, and state gates", async () => {
-  const runbook = await text("docs/deployment/coolify.md");
-  assert.match(
-    runbook,
-    /realestatecalculators-candidate\.oilgaterealty\.com/,
-  );
-  assert.match(runbook, /STATELESS_STATIC/);
-  assert.match(runbook, /0ea673e1970fdf3e4658f1bd31fe1c397438c8a9/);
-  assert.match(runbook, /existing Netlify production deployment/);
-  assert.match(runbook, /exact pre-cutover DNS record/);
-  assert.match(runbook, /do not deploy/i);
+test("Pages runbook binds the custom domain, DNS, TLS, and legacy host", async () => {
+  const runbook = await text("docs/deployment/github-pages.md");
+  assert.match(runbook, /realestatecalculators\.oilgaterealty\.com/);
+  assert.match(runbook, /oilgaterealty\.github\.io/);
+  assert.match(runbook, /proxying\s+disabled/i);
+  assert.match(runbook, /https_enforced/);
+  assert.match(runbook, /Netlify.*not a rollback\s+target/i);
 });

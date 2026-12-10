@@ -3,7 +3,7 @@ export function CTASection() {
     <section id="contact" className="py-4 px-4 bg-ogr-navy">
       <div className="max-w-3xl mx-auto text-center">
         <img
-          src="/ogr-logo.png"
+          src={`${import.meta.env.BASE_URL}ogr-logo.png`}
           alt="Oilgate Realty"
           className="h-64 w-auto mx-auto mb-1 brightness-0 invert"
         />
