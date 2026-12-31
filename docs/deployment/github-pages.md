@@ -1,3 +1,5 @@
+> Replaced on December 31, 2026. The site is on Cloudflare now. Merged to `main` means live: `.github/workflows/publish-site.yml` tests, builds and publishes to Cloudflare, checks the live site, and puts the earlier version back if the check fails. Do not upload by hand. Settings: `publish.config.json`. Guide, undo and the PC backup: `oilgate-mcp/site-publisher/README.md`.
+
 # GitHub Pages Deployment
 
 Status: current production deployment path for Oilgate Realty Calculators.
