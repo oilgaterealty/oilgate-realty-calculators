@@ -1,0 +1,72 @@
+name: Publish site
+run-name: ${{ inputs.undo && format('Undo {0}', inputs.undo) || 'Publish main' }}
+
+# Every approved change that reaches main goes live here by itself: tests, build, upload to
+# Cloudflare, then a check of the live site. If the check fails, the earlier version is put back.
+# Same file in every site repo; the original and the guide are in oilgate-mcp/site-publisher.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      undo:
+        description: "To undo: the site name and the id of the version to put back. Leave empty to publish main."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  statuses: read
+  actions: read
+
+concurrency:
+  # An undo has its own line, so a newer publish never replaces it. It waits for a running publish itself.
+  group: publish-site${{ inputs.undo && '-undo' || '' }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.undo && 60 || 30 }}
+    # The publishing key lives in this environment, which only main can use.
+    environment: live-site
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Put an earlier version back
+        if: ${{ inputs.undo }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PUBLISH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          UNDO: ${{ inputs.undo }}
+        run: |
+          read -r site id <<< "$UNDO"
+          node scripts/publish-site.mjs undo "$site" "$id"
+      - name: Decide what needs publishing
+        id: plan
+        if: ${{ !inputs.undo }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PUBLISH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          # Pressing Run workflow is how a person says main is right.
+          RESUME: ${{ github.event_name == 'workflow_dispatch' && '--resume' || '' }}
+        run: node scripts/publish-site.mjs plan $RESUME
+      - name: Test and build
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        env:
+          TESTED: ${{ steps.plan.outputs.tests == 'false' && '--tests-passed' || '' }}
+        run: node scripts/publish-site.mjs prepare $TESTED
+      - name: Publish and check the live site
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PUBLISH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RESUME: ${{ github.event_name == 'workflow_dispatch' && '--resume' || '' }}
+        run: node scripts/publish-site.mjs release $RESUME

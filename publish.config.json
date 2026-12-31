@@ -1,0 +1,31 @@
+{
+  "repo": "oilgaterealty/oilgate-realty-calculators",
+  "account": "realty",
+  "workflow": {
+    "node": 20
+  },
+  "install": "npm ci --no-audit --no-fund",
+  "tests": [
+    "npm run lint",
+    "npm test"
+  ],
+  "build": [
+    "npm run build"
+  ],
+  "ignore": [
+    "docs/",
+    "*.md",
+    ".github/",
+    "publish.config.json",
+    "scripts/publish-site.mjs",
+    "tests/"
+  ],
+  "sites": [
+    {
+      "kind": "pages",
+      "name": "oilgate-realty-calculators",
+      "dir": "dist",
+      "url": "https://realestatecalculators.oilgaterealty.com"
+    }
+  ]
+}

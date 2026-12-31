@@ -100,12 +100,7 @@ public/
 
 ## Deployment
 
-The production site is published with GitHub Pages from `main` by
-`.github/workflows/pages.yml`. The custom domain is
-`https://realestatecalculators.oilgaterealty.com`. See
-[docs/deployment/github-pages.md](./docs/deployment/github-pages.md) for the
-build, DNS, TLS, and recovery procedure. Netlify is retained as a historical
-deployment and is not a rollback target.
+Merged to `main` means live: `.github/workflows/publish-site.yml` tests, builds and publishes to Cloudflare, checks the live site, and puts the earlier version back if the check fails. Do not upload by hand. Settings: `publish.config.json`. Guide, undo and the PC backup: `oilgate-mcp/site-publisher/README.md`. The address is `https://realestatecalculators.oilgaterealty.com`.
 
 ---
 
