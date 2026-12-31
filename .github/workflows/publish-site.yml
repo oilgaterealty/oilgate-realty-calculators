@@ -63,6 +63,11 @@ jobs:
         env:
           TESTED: ${{ steps.plan.outputs.tests == 'false' && '--tests-passed' || '' }}
         run: node scripts/publish-site.mjs prepare $TESTED
+      - name: Node for the upload tool
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Publish and check the live site
         if: ${{ steps.plan.outputs.go == 'true' }}
         env:
