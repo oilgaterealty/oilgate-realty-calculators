@@ -132,7 +132,12 @@ export function pickFiles(files, indexHtml = '') {
 }
 
 // One good look is enough. A bad look counts until a good one, also when later looks get no answer.
-export const settle = (verdicts) => (verdicts.includes('ok') ? 'ok' : verdicts.includes('wrong') ? 'wrong' : 'unknown');
+// A site that never answers at all is down, which is as bad. A block or a rate limit says nothing about the site.
+export const settle = (verdicts) => {
+  if (verdicts.includes('ok')) return 'ok';
+  if (verdicts.includes('wrong')) return 'wrong';
+  return verdicts.length && verdicts.every((v) => v === 'down') ? 'wrong' : 'unknown';
+};
 
 // Mistakes in the settings stop everything instead of skipping a check.
 export function checkConfig(c) {
@@ -141,7 +146,7 @@ export function checkConfig(c) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo || '')) problems.push('repo must be owner/name');
   if (c.testsFrom && (!Array.isArray(c.testsFrom) || !c.testsFrom.length)) problems.push('testsFrom must name at least one test');
   if (c.testsFrom && c.workflow?.after) problems.push('use testsFrom or workflow.after, not both');
-  if (!c.tests?.length) problems.push('tests must hold at least one command');
+  if (!Array.isArray(c.tests) || !c.tests.length || c.tests.some((t) => typeof t !== 'string' || !t.trim())) problems.push('tests must hold at least one command, and no empty ones');
   if (!c.sites?.length || c.sites.some((s) => !hosts[s.kind] || !s.name || !/^https:\/\//.test(s.url || '') || !(s.dir || s.config))) problems.push('every site needs kind, name, url, and dir or config');
   if (problems.length) throw new Error(`publish.config.json: ${problems.join('; ')}.`);
   return c;
@@ -205,7 +210,11 @@ const hosts = {
     async live(site) {
       const d = (await cf(`/workers/scripts/${site.name}/deployments`)).deployments[0];
       if (d.versions.length !== 1) throw new Error(`${site.name} is being rolled out in steps by someone, so nothing was changed.`);
-      return (await this.published(site)).find((v) => v.id === d.versions[0].version_id);
+      // Asked by its own id, so it still answers when the history does not.
+      const id = d.versions[0].version_id;
+      const v = await cf(`/workers/scripts/${site.name}/versions/${id}`);
+      const note = v.annotations?.['workers/message'] || '';
+      return { id, created: v.metadata?.created_on || '', note, commit: commitIn(note) || (await this.published(site)).find((p) => p.id === id)?.commit || '' };
     },
     async published(site) {
       const { deployments } = await cf(`/workers/scripts/${site.name}/deployments`);
@@ -250,7 +259,7 @@ async function look(url, want) {
     try {
       const res = await fetch(url, { headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'Mozilla/5.0 (compatible; site-publisher)' }, signal: AbortSignal.timeout(15000) });
       verdicts.push(judge({ status: res.status, mitigated: res.headers.get('cf-mitigated'), body: Buffer.from(await res.arrayBuffer()), ...want }));
-    } catch { verdicts.push('unknown'); }
+    } catch { verdicts.push('down'); }
   }
   return settle(verdicts);
 }
@@ -261,11 +270,11 @@ function listFiles(dir, base = '') {
     e.isDirectory() ? listFiles(dir, path.posix.join(base, e.name)) : [path.posix.join(base, e.name)]);
 }
 
-async function checkSite(site, proof) {
+async function checkSite(site, proof, code) {
   const dir = host(site).files(site);
   const index = dir && fs.existsSync(path.join(dir, 'index.html')) ? fs.readFileSync(path.join(dir, 'index.html'), 'utf8') : '';
-  const { linked, sample } = pickFiles(listFiles(dir), index);
-  const looks = (site.load?.length ? site.load : ['/']).map((p, i) => [p, { contains: i === 0 && linked ? path.posix.basename(linked) : undefined }]);
+  const { sample } = pickFiles(listFiles(dir), index);
+  const looks = (site.load?.length ? site.load : ['/']).map((p, i) => [p, { contains: i === 0 && index.includes(code) ? code : undefined }]);
   for (const f of [proof, ...sample].filter(Boolean)) looks.push([`/${encodeURI(f)}`, { expected: fs.readFileSync(path.join(dir, f)) }]);
   const bad = []; const unsure = [];
   await Promise.all(looks.map(async ([p, want]) => {
@@ -313,8 +322,8 @@ async function testsAnswer(head) {
 
 // The newest main, asked now. This copy can be older than a hold or a database change that just landed.
 async function mainNow() {
-  const sha = await github('/commits/main').then((c) => c.sha).catch((err) => { if (ONLINE) throw err; return ''; });
-  return sha || git('ls-remote', 'origin', `refs/heads/${git('rev-parse', '--abbrev-ref', 'HEAD')}`).split(/\s/)[0]; // GitHub can be down for a PC run
+  const sha = await github('/commits/main').then((c) => c.sha).catch((err) => { if (ONLINE || !process.env.PUBLISH_OFFLINE) throw err; return ''; });
+  return sha || git('ls-remote', 'origin', `refs/heads/${git('rev-parse', '--abbrev-ref', 'HEAD')}`).split(/\s/)[0]; // a person chose the GitLab copy because GitHub is down
 }
 
 // Another publish or undo of this repo that is active online right now.
@@ -390,7 +399,7 @@ const PREPARED = () => path.join(git('rev-parse', '--absolute-git-dir'), 'publis
 async function mayUpload(head) {
   const done = fs.existsSync(PREPARED()) ? JSON.parse(fs.readFileSync(PREPARED(), 'utf8')) : {};
   if (done.head !== head) throw new Error('This version was not tested and built here, so it was not published.');
-  const tests = await testsAnswer(head).catch((err) => { if (done.tests === 'online') throw err; return 'none'; });
+  const tests = await testsAnswer(head).catch((err) => { if (ONLINE || done.tests === 'online') throw err; return 'none'; });
   if (tests === 'fail' || (done.tests === 'online' && tests !== 'pass')) throw new Error('The online tests are not green on this version, so it was not published.');
   if ((await mainNow()) !== head) return 'A newer change is in main and has its own run, so this one stopped.';
   if (await activeRun(['in_progress', 'queued', 'pending', 'waiting'], ONLINE ? isUndo : () => true)) throw new Error('An undo or another publish is running online, so this publish stopped.');
@@ -425,7 +434,11 @@ async function releaseSite({ site, live: before }, head) {
   const mark = `[publish ${code}]`;
   const dir = host(site).files(site);
   const proof = dir && !site.loadOnly ? `${fs.existsSync(path.join(dir, 'assets')) ? 'assets/' : ''}publish-${code}.txt` : '';
-  if (proof) fs.writeFileSync(path.join(dir, proof), `${head}\n`);
+  if (proof) {
+    fs.writeFileSync(path.join(dir, proof), `${head}\n`);
+    const index = path.join(dir, 'index.html'); // the page itself has to be the new one too
+    if (fs.existsSync(index)) fs.writeFileSync(index, `${fs.readFileSync(index, 'utf8').replace(/\n<!-- publish [0-9a-f]{12} -->\n$/, '')}\n<!-- publish ${code} -->\n`);
+  }
   const uploaded = upload(site, head, mark);
   let made = null;
   for (let i = 0; i < 12 && !made; i += 1) {
@@ -441,7 +454,7 @@ async function releaseSite({ site, live: before }, head) {
   let problem = ''; let result = { bad: [], unsure: [], checked: 0 };
   try {
     await waitForLive(site, made.id);
-    result = await checkSite(site, proof);
+    result = await checkSite(site, proof, code);
     if (result.bad.length) problem = `These did not come out right: ${result.bad.join(', ')}.`;
   } catch (err) { problem = err.message; }
   if (problem) {
