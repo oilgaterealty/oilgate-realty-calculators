@@ -152,6 +152,18 @@ export function checkConfig(c) {
   return c;
 }
 
+// Code files the live page names whose own name changes with their content, like index-CSgoem2z.js.
+export const namedFiles = (html) =>
+  [...new Set([...String(html).matchAll(/[\w./-]*?([\w.-]+-[A-Za-z0-9_-]{8}\.(?:js|css))\b/g)].map((m) => m[1]))];
+
+// Which commits could a by-hand upload be? The one that was newest at that time first, then its neighbours.
+// Commits come newest first, as { sha, time }.
+export function guesses(commits, uploaded, most = 3) {
+  const at = commits.findIndex((c) => c.time <= uploaded);
+  if (at < 0) return [];
+  return [commits[at], commits[at - 1], commits[at + 1]].filter(Boolean).slice(0, most).map((c) => c.sha);
+}
+
 // ---------- plumbing ----------
 
 let settings;
@@ -195,7 +207,7 @@ const hosts = {
   pages: {
     async live(site) {
       const d = (await cf(`/pages/projects/${site.name}`)).canonical_deployment;
-      return d && { id: d.id, commit: commitIn(d.deployment_trigger?.metadata?.commit_hash), note: d.deployment_trigger?.metadata?.commit_message || '' };
+      return d && { id: d.id, created: d.created_on, commit: commitIn(d.deployment_trigger?.metadata?.commit_hash), note: d.deployment_trigger?.metadata?.commit_message || '' };
     },
     async published(site) {
       return (await cf(`/pages/projects/${site.name}/deployments?env=production&per_page=25`))
@@ -204,7 +216,7 @@ const hosts = {
     },
     restore: (site, id) => cf(`/pages/projects/${site.name}/deployments/${id}/rollback`, { method: 'POST' }),
     command: (site, head, title, mark) => ['pages', 'deploy', path.resolve(ROOT, site.dir), '--project-name', site.name, '--branch', 'main', '--commit-hash', head, '--commit-message', `${title} ${mark}`, '--commit-dirty=false'],
-    files: (site) => path.resolve(ROOT, site.dir),
+    files: (site, base = ROOT) => path.resolve(base, site.dir),
   },
   worker: {
     async live(site) {
@@ -229,10 +241,10 @@ const hosts = {
       body: JSON.stringify({ strategy: 'percentage', versions: [{ version_id: id, percentage: 100 }], annotations: { 'workers/message': 'Put back by the site publisher' } }),
     }),
     command: (site, head, title, mark) => ['deploy', '--config', path.resolve(ROOT, site.config), '--keep-vars', '--message', `main ${head} ${mark}`],
-    files(site) {
-      const file = path.resolve(ROOT, site.config);
+    files(site, base = ROOT) {
+      const file = path.resolve(base, site.config);
       const dir = site.dir || fs.readFileSync(file, 'utf8').match(/^\s*"?directory"?\s*[:=]\s*"([^"]+)"/m)?.[1];
-      return dir ? path.resolve(site.dir ? ROOT : path.dirname(file), dir) : '';
+      return dir ? path.resolve(site.dir ? base : path.dirname(file), dir) : '';
     },
   },
 };
@@ -286,8 +298,41 @@ async function checkSite(site, proof, code) {
 
 // ---------- commands ----------
 
+const RECOGNISED = () => path.join(git('rev-parse', '--absolute-git-dir'), 'publish-recognised.json');
+
+// Someone uploaded by hand and left no commit. Build the likely commits and see which one gives the files
+// the live page names. Those names change with the content, so a match means the site runs that code.
+// It changes nothing. No match leaves the site on hold.
+async function recognise(site, live, head) {
+  const page = await fetch(site.url, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(15000) }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  const wanted = namedFiles(page);
+  if (!wanted.length || !live?.created || git('rev-parse', '--is-shallow-repository') === 'true') return '';
+  const commits = git('log', '--first-parent', '-n', '40', '--format=%H %ct', head).split('\n').map((l) => l.split(' ')).map(([sha, t]) => ({ sha, time: Number(t) * 1000 }));
+  for (const sha of guesses(commits, Date.parse(live.created))) {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'site-live-'));
+    try {
+      // The online copy fetches old files only when asked, and a private repo wants the run's own GitHub token for that.
+      const key = ONLINE && process.env.GH_TOKEN;
+      const made = spawnSync('git', ['worktree', 'add', '--detach', '--force', copy, sha], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ...(key && { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${key}`).toString('base64')}` }) } });
+      if (made.status !== 0) throw new Error(made.stderr.trim().split('\n').pop());
+      if (config().install) sh(config().install, {}, copy);
+      for (const c of config().build || []) sh(c, { SITE_COMMIT: sha }, copy);
+      const built = new Set(listFiles(host(site).files(site, copy)).map((f) => path.posix.basename(f)));
+      if (wanted.every((f) => built.has(f))) { say(`${site.name}: uploaded by hand, and it runs ${short(sha)} from main.`); return sha; }
+    } catch (err) { console.log(`Could not compare with ${short(sha)}: ${err.message}`); } finally {
+      spawnSync('git', ['worktree', 'remove', '--force', copy], { cwd: ROOT, stdio: 'ignore' });
+    }
+  }
+  return '';
+}
+
 async function planSite(site, head, resume) {
   const live = await host(site).live(site);
+  if (live && !live.commit && !resume && !site.hold && !config().hold && !site.loadOnly) {
+    const seen = fs.existsSync(RECOGNISED()) ? JSON.parse(fs.readFileSync(RECOGNISED(), 'utf8')) : {}; // the release step asks again
+    live.commit = seen[live.id] ??= await recognise(site, live, head);
+    fs.writeFileSync(RECOGNISED(), JSON.stringify(seen));
+  }
   const published = await host(site).published(site);
   const known = hasCommit(live?.commit);
   const inMain = known && isIn(live.commit, head);
@@ -366,11 +411,11 @@ async function plan({ resume, localTests }) {
   return { head, go, runTests, holds, problem: loud.length ? `On hold. ${loud.map((p) => `${p.site.name}: ${p.decision.reason}`).join(' | ')}` : '' };
 }
 
-function sh(command, env = {}) {
+function sh(command, env = {}, cwd = ROOT) {
   console.log(`\n> ${command}`);
   const clean = { ...process.env, CI: '1', ...config().env, ...env };
   for (const name of Object.keys(clean)) if (/^(CLOUDFLARE_API_TOKEN|GH_TOKEN|GITHUB_TOKEN|GIT_CONFIG_.*)$/i.test(name)) delete clean[name]; // the app's own code never sees a key
-  if (spawnSync(command, { cwd: ROOT, shell: true, stdio: 'inherit', env: clean }).status !== 0) throw new Error(`This step failed, so nothing was published: ${command}`);
+  if (spawnSync(command, { cwd, shell: true, stdio: 'inherit', env: clean }).status !== 0) throw new Error(`This step failed, so nothing was published: ${command}`);
 }
 
 function prepare(runTests) {
